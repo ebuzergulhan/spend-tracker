@@ -86,9 +86,9 @@ async function insertRows(client, r, createdAt) {
     // Fuel and parking/travel are single entries on the Transport page.
     const notes = r.items.map(it => it.name).join(', ').slice(0, 300) || null;
     await client.query(
-        `INSERT INTO expense_log (category, name, amount, date, notes, litres, trip_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [r.section === 'fuel' ? 'fuel' : 'transport', r.shop, r.total, r.date, notes, r.litres, r.trip]
+        `INSERT INTO expense_log (category, name, amount, date, notes, litres, trip_name, receipt_image)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [r.section === 'fuel' ? 'fuel' : 'transport', r.shop, r.total, r.date, notes, r.litres, r.trip, r.image]
     );
     return 1;
 }
@@ -134,7 +134,7 @@ function summarizeTrips(rows) {
         const date = row.date || null;
         if (date && (!t.start || date < t.start)) t.start = date;
         if (date && (!t.end || date > t.end)) t.end = date;
-        t.receipts.push({ section: row.section, place: row.place, date, total });
+        t.receipts.push({ section: row.section, place: row.place, date, total, receipt_image: row.receipt_image || null });
     }
     return [...trips.values()]
         .map(t => ({ ...t, receipts: t.receipts.sort((a, b) => (a.date || '').localeCompare(b.date || '')) }))
@@ -146,13 +146,13 @@ const TRIP_DATE = `to_char(MAX(NULLIF(date::text, '')::date), 'YYYY-MM-DD')`;
 
 async function listTrips(db) {
     const [groc, out, shop, log] = await Promise.all([
-        db.query(`SELECT trip_name, 'groceries' AS section, MAX(shop_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total
+        db.query(`SELECT trip_name, 'groceries' AS section, MAX(shop_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total, MAX(receipt_image) AS receipt_image
                   FROM items WHERE trip_name IS NOT NULL GROUP BY trip_name, created_at`),
-        db.query(`SELECT trip_name, 'outabout' AS section, MAX(place_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total
+        db.query(`SELECT trip_name, 'outabout' AS section, MAX(place_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total, MAX(receipt_image) AS receipt_image
                   FROM outing_items WHERE trip_name IS NOT NULL GROUP BY trip_name, created_at`),
-        db.query(`SELECT trip_name, 'shopping' AS section, MAX(place_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total
+        db.query(`SELECT trip_name, 'shopping' AS section, MAX(place_name) AS place, ${TRIP_DATE} AS date, MAX(receipt_total) AS total, MAX(receipt_image) AS receipt_image
                   FROM shopping_items WHERE trip_name IS NOT NULL GROUP BY trip_name, created_at`),
-        db.query(`SELECT trip_name, category AS section, name AS place, to_char(NULLIF(date::text, '')::date, 'YYYY-MM-DD') AS date, amount AS total
+        db.query(`SELECT trip_name, category AS section, name AS place, to_char(NULLIF(date::text, '')::date, 'YYYY-MM-DD') AS date, amount AS total, receipt_image
                   FROM expense_log WHERE trip_name IS NOT NULL AND category IN ('fuel', 'transport')`),
     ]);
     return summarizeTrips([...groc.rows, ...out.rows, ...shop.rows, ...log.rows]);

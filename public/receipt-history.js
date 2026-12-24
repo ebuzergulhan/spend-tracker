@@ -66,20 +66,8 @@
         .rh-sum { margin-left:auto; font-size:13px; font-weight:700; }
         .rh-err { color:var(--sp-up); font-size:12px; margin-top:8px; }
         .rh-empty { color:var(--sp-ink-50); font-size:13px; text-align:center; padding:24px 0; }
-        .rh-photo { position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.82); display:flex; align-items:center; justify-content:center; padding:16px; }
-        .rh-photo img { max-width:100%; max-height:88vh; border-radius:12px; background:#fff; object-fit:contain; }
-        .rh-photo button { position:absolute; top:max(14px, env(safe-area-inset-top)); right:16px; font:inherit; font-size:14px; color:#fff; background:rgba(255,255,255,.15);
-                           border:0; border-radius:999px; padding:8px 14px; cursor:pointer; }
         `;
         document.head.appendChild(style);
-    }
-
-    function viewPhoto(filename) {
-        const o = document.createElement('div');
-        o.className = 'rh-photo';
-        o.innerHTML = `<button type="button">Close</button><img src="/uploads/receipts/${encodeURIComponent(filename)}" alt="Receipt photo">`;
-        o.addEventListener('click', e => { if (e.target === o || e.target.tagName === 'BUTTON') o.remove(); });
-        document.body.appendChild(o);
     }
 
     function mount(el, opts) {
@@ -179,7 +167,7 @@
             return `<div class="rh-item ${open ? 'rh-open' : ''}">
                 <div class="rh-row" data-rh="toggle" data-v="${esc(r.created_at)}">
                   <div class="rh-main"><div class="rh-place">${esc(r.place_name)}${!inTrip && window.tripBadge ? tripBadge(r.trip_name) : ''}</div>
-                    <div class="rh-date">${date}${r.receipt_image ? ' · 📷' : ''}</div></div>
+                    <div class="rh-date">${date}${r.receipt_image ? ' · ' + receiptPhotoLink(r.receipt_image) : ''}</div></div>
                   <div class="rh-total">${money(r.receipt_total)}</div>${chevron()}
                 </div>
                 ${S.editing === r.created_at ? editHtml(r) : open ? detailHtml(r) : ''}
@@ -199,7 +187,6 @@
                 <div class="rh-meta">Added ${added}${r.trip_name ? ` · Trip: ${esc(r.trip_name)}` : ''}</div>
                 <div class="rh-actions">
                   <button type="button" data-rh="edit" data-v="${esc(r.created_at)}">Edit receipt</button>
-                  ${r.receipt_image ? `<button type="button" data-rh="photo" data-v="${esc(r.receipt_image)}">View photo</button>` : ''}
                   <button type="button" class="del" data-rh="delete" data-v="${esc(r.created_at)}">Delete</button>
                 </div>
             </div>`;
@@ -285,6 +272,7 @@
         }
 
         el.addEventListener('click', async e => {
+            if (e.target.closest('[data-receipt-photo]')) return;   // "View photo" is handled in shared.js
             const b = e.target.closest('[data-rh]');
             if (!b) return;
             const act = b.dataset.rh, v = b.dataset.v;
@@ -295,7 +283,6 @@
                 if (S.expanded) { await ensureItems(v); render(); }
             }
             if (act === 'trip') { const k = v.toLowerCase(); S.openTrip = S.openTrip === k ? null : k; S.expanded = null; S.editing = null; render(); }
-            if (act === 'photo') viewPhoto(v);
             if (act === 'edit') startEdit(v);
             if (act === 'cancel') { S.editing = null; S.draft = null; S.error = ''; render(); }
             if (act === 'save') saveEdit(v);

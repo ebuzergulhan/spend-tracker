@@ -106,6 +106,10 @@
                 <label class="sp-field-label">Notes</label>
                 <input type="text" id="f-notes" placeholder="Optional" class="sp-input"/>
               </div>
+                <div class="w-44">
+                  <label class="sp-field-label">Receipt photo</label>
+                  <input type="file" id="f-photo" accept="image/*" style="width:100%;font-size:12px;"/>
+                </div>
               <button type="submit" class="sp-btn-primary" style="align-self:flex-start;">+ Add Payment</button>
             </form>
           </div>
@@ -202,7 +206,7 @@
             return `
             <div class="sp-table-row" style="grid-template-columns:${COL_TMPL}">
                 <span class="sp-mono" style="color:var(--sp-ink-50)">${dateStr}</span>
-                <span style="font-weight:500">${i.name}</span>
+                <span style="font-weight:500">${i.name}<br>${expensePhotoLink(i)}</span>
                 <span style="color:var(--sp-ink-50)">${i.notes || ''}</span>
                 <span class="sp-num" style="text-align:right;font-weight:600">${fmt(i.amount)}</span>
                 <span class="flex items-center justify-end gap-1">
@@ -300,7 +304,7 @@
 
     document.getElementById('addForm').onsubmit = async e => {
         e.preventDefault();
-        await fetch('/expense-log', {
+        const res = await fetch('/expense-log', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -311,6 +315,7 @@
                 notes: document.getElementById('f-notes').value.trim() || null
             })
         });
+        await attachPhotoFromInput(res, 'f-photo');
         e.target.reset();
         document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
         load();
@@ -432,6 +437,7 @@
     // Set today's date as default
     document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
     loadRecurring();
+    document.addEventListener('expense-photo-saved', load);
     load();
 </script>
 </body>

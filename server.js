@@ -622,6 +622,8 @@ app.post('/manual', async (req, res) => {
     // Receipt photos for Out & About and Shopping (groceries already has one). Existing rows stay NULL.
     await db.query(`ALTER TABLE outing_items ADD COLUMN IF NOT EXISTS receipt_image TEXT`);
     await db.query(`ALTER TABLE shopping_items ADD COLUMN IF NOT EXISTS receipt_image TEXT`);
+    // Receipt photos for fuel, transport and bills. Existing rows stay NULL.
+    await db.query(`ALTER TABLE expense_log ADD COLUMN IF NOT EXISTS receipt_image TEXT`);
     await db.query(`
         CREATE TABLE IF NOT EXISTS loans (
             id SERIAL PRIMARY KEY,
@@ -768,6 +770,30 @@ app.put('/expense-log/:id', async (req, res) => {
         res.json(result.rows[0]);
     } catch (error) {
         res.status(500).json({ error: error.message });
+    }
+});
+
+// Attach a receipt photo to a fuel / transport / bill entry that doesn't have one yet.
+app.post('/expense-log/:id/photo', upload.single('receiptImage'), async (req, res) => {
+    const discard = () => { if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); };
+    try {
+        if (!req.file) return res.status(400).json({ error: 'No photo received.' });
+        if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(req.file.mimetype)) {
+            discard();
+            return res.status(400).json({ error: 'Please choose a photo (JPEG or PNG).' });
+        }
+        const id = parseInt(req.params.id, 10);
+        const row = (await db.query('SELECT name, receipt_image FROM expense_log WHERE id = $1', [id])).rows[0];
+        if (!row) { discard(); return res.status(404).json({ error: 'That entry wasn’t found — refresh the page.' }); }
+        if (row.receipt_image) { discard(); return res.status(409).json({ error: 'This entry already has a photo.' }); }
+        const filename = keepReceiptPhoto(req.file, row.name);
+        if (!filename) throw new Error('photo could not be stored');
+        await db.query('UPDATE expense_log SET receipt_image = $1 WHERE id = $2 AND receipt_image IS NULL', [filename, id]);
+        res.json({ success: true, receipt_image: filename });
+    } catch (error) {
+        discard();
+        console.error('Expense photo error:', error.message);
+        res.status(500).json({ error: 'Couldn’t save the photo. Please try again.' });
     }
 });
 

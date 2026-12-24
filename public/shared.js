@@ -131,3 +131,66 @@ function shrinkImage(file, maxDim) {
         img.src = url;
     });
 }
+
+// ── Receipt photos (used by every page that lists receipts) ──────────────────
+// receiptPhotoLink(file)  → "View photo" button, or '' when there is no photo
+// expensePhotoLink(entry) → the same for fuel / transport / bills, or "Add photo" when there is none
+// uploadExpensePhoto(id, file) → attaches a photo to an entry. Pages reload on the 'expense-photo-saved' event.
+function openReceiptPhoto(filename) {
+    const o = document.createElement('div');
+    o.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px;';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Close';
+    close.style.cssText = 'position:absolute;top:max(14px, env(safe-area-inset-top));right:16px;font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.15);border:0;border-radius:999px;padding:8px 14px;cursor:pointer;';
+    const img = document.createElement('img');
+    img.alt = 'Receipt photo';
+    img.style.cssText = 'max-width:100%;max-height:88vh;border-radius:12px;background:#fff;object-fit:contain;';
+    img.onerror = () => {
+        const p = document.createElement('p');
+        p.textContent = 'This photo couldn’t be loaded.';
+        p.style.color = '#fff';
+        img.replaceWith(p);
+    };
+    img.src = '/uploads/receipts/' + encodeURIComponent(filename);
+    o.append(close, img);
+    o.addEventListener('click', e => { if (e.target === o || e.target === close) o.remove(); });
+    document.body.appendChild(o);
+}
+const PHOTO_LINK_STYLE = 'font:inherit;font-size:12px;font-weight:600;color:inherit;background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer;white-space:nowrap;';
+function receiptPhotoLink(filename) {
+    return filename ? `<button type="button" data-receipt-photo="${encodeURIComponent(filename)}" style="${PHOTO_LINK_STYLE}">View photo</button>` : '';
+}
+function expensePhotoLink(entry) {
+    if (entry.receipt_image) return receiptPhotoLink(entry.receipt_image);
+    return `<label style="${PHOTO_LINK_STYLE}font-weight:400;opacity:.6;">Add photo<input type="file" accept="image/*" data-expense-photo="${Number(entry.id)}" style="display:none"></label>`;
+}
+async function uploadExpensePhoto(id, file) {
+    try {
+        const fd = new FormData();
+        fd.append('receiptImage', await shrinkImage(file, 2000));
+        const res = await fetch('/expense-log/' + id + '/photo', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Couldn’t save the photo. Please try again.');
+        return true;
+    } catch (e) {
+        await showModal({ title: 'Photo not saved', message: e.message + ' The entry itself is saved.', type: 'alert' });
+        return false;
+    }
+}
+// Used by the "Add" forms: attach the chosen photo (if any) to the entry that was just created.
+async function attachPhotoFromInput(res, inputId) {
+    const file = document.getElementById(inputId).files[0];
+    if (!file) return;
+    const entry = await res.json().catch(() => ({}));
+    if (entry.id) await uploadExpensePhoto(entry.id, file);
+}
+document.addEventListener('click', e => {
+    const b = e.target.closest('[data-receipt-photo]');
+    if (b) openReceiptPhoto(decodeURIComponent(b.dataset.receiptPhoto));
+});
+document.addEventListener('change', async e => {
+    const t = e.target;
+    if (!t.matches || !t.matches('[data-expense-photo]') || !t.files[0]) return;
+    if (await uploadExpensePhoto(t.dataset.expensePhoto, t.files[0])) document.dispatchEvent(new CustomEvent('expense-photo-saved'));
+});

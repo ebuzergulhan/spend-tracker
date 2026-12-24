@@ -248,7 +248,7 @@
             const where = SECTIONS[c.section].label;
             return `<div class="sp-card rcard"><div class="sp-card-body"><div class="done">
                 <span><span class="sec-dot" style="background:${SECTION_COLOR[c.section]}"></span><strong>${esc(r.shop_name)}</strong>
-                <span class="muted"> · ${money(r.total)}${c.trip ? ' · ' + esc(c.trip) : ''}</span></span>
+                <span class="muted"> · ${money(r.total)}${c.trip ? ' · ' + esc(c.trip) : ''}${c.status === 'saved' && r.image_filename ? ' · ' + receiptPhotoLink(r.image_filename) : ''}</span></span>
                 ${c.status === 'saved' ? `<span class="pill saved">Saved to ${esc(where)}</span>` : `<span class="pill dup">Already saved earlier</span>`}
                 </div></div></div>`;
         }
