@@ -14,6 +14,19 @@
   <main class="sp-main">
     <div class="sp-body">
 
+      <!-- Budget -->
+      <div class="sp-card mb-4" id="budget-card" hidden>
+        <div class="sp-card-head">
+          <div>
+            <h3 class="sp-card-title">Budget</h3>
+            <div class="sp-card-sub" id="budget-sub"></div>
+          </div>
+        </div>
+        <div class="sp-card-body">
+          <div id="budget-list" class="grid gap-y-4 sp-grid-2" style="grid-template-columns: 1fr 1fr; column-gap: 32px;"></div>
+        </div>
+      </div>
+
       <!-- Hero: total + Coming up -->
       <div class="grid gap-4 mb-4 sp-grid-hero" style="grid-template-columns: 1.05fr 1.4fr;">
 
@@ -146,6 +159,8 @@
         const freq = item.frequency || 'monthly';
         const startY = start.getFullYear(), startM = start.getMonth() + 1;
         if (y < startY || (y === startY && m < startM)) return;
+        // Finished instalment plans are no longer due (same rule as the Upcoming page).
+        if (item.total_installments && (y - startY) * 12 + (m - startM) >= parseInt(item.total_installments)) return;
 
         let isDue = false;
         if (freq === 'monthly') isDue = true;
@@ -191,7 +206,47 @@
     }
   }
 
+  // ── Budget bars ──────────────────────────────────────────────────────
+  const BUDGET_ROWS = {
+    week:       { label: 'Groceries this week', href: 'index.html' },
+    groceries:  { label: 'Groceries',           href: 'index.html' },
+    outabout:   { label: 'Out & About',         href: 'outabout.html' },
+    shopping:   { label: 'Shopping',            href: 'shopping.html', note: 'instalments not included' },
+    unexpected: { label: 'Unexpected',          href: 'transport.html', note: 'repairs, and anything over budget' },
+  };
+  const pounds = n => '£' + n.toLocaleString('en-GB', Number.isInteger(n) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  async function loadBudget() {
+    try {
+      const res = await fetch('/summary/budget');
+      if (!res.ok) return;                       // the rest of the page works without it
+      const b = await res.json();
+      const monthName = m => new Date(m + '-01T12:00:00').toLocaleDateString('en-GB', { month: 'long' });
+      document.getElementById('budget-sub').textContent = b.started
+        ? monthName(b.month) + ' · ' + (b.daysLeft === 0 ? 'last day' : b.daysLeft + ' day' + (b.daysLeft === 1 ? '' : 's') + ' left')
+        : 'Starts 1 ' + monthName(b.from) + ' · ' + monthName(b.month) + ' shown for comparison';
+      document.getElementById('budget-list').innerHTML = b.rows.map(r => {
+        const row = BUDGET_ROWS[r.key];
+        const pct = r.spent / r.limit * 100;
+        const color = pct > 100 ? 'var(--sp-up)' : pct >= 80 ? 'var(--sp-warn)' : 'var(--sp-down)';
+        const left = Math.round((r.limit - r.spent) * 100) / 100;
+        return `<a href="${row.href}" style="text-decoration:none;color:inherit;display:block;${r.key === 'week' ? 'grid-column:1/-1;' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+            <span style="font-size:13px;font-weight:500;">${row.label}</span>
+            <span class="sp-num" style="font-size:14px;font-weight:600;white-space:nowrap;">${pounds(r.spent)} <span style="color:var(--sp-ink-50);font-weight:400;">/ ${pounds(r.limit)}</span></span>
+          </div>
+          <div style="height:8px;background:var(--sp-ink-08);border-radius:999px;margin-top:6px;overflow:hidden;">
+            <div style="height:100%;width:${Math.min(100, pct)}%;background:${color};border-radius:999px;"></div>
+          </div>
+          <div class="sp-kpi-sub"><span style="color:${color};font-weight:600;">${left >= 0 ? pounds(left) + ' left' : pounds(-left) + ' over'}</span>${row.note ? ' · ' + row.note : ''}</div>
+        </a>`;
+      }).join('');
+      document.getElementById('budget-card').hidden = false;
+    } catch { /* the rest of the page works without it */ }
+  }
+
   load();
+  loadBudget();
 </script>
 </body>
 </html>

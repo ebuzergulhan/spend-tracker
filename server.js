@@ -16,6 +16,7 @@ const { summarize, CATEGORIES } = require('./turkey-logic');
 const receiptLogic = require('./receipt-logic');
 const scanStore = require('./scan-store');
 const receiptEdit = require('./receipt-edit');
+const budget = require('./budget');
 const reportLogic = require('./public/report-logic');
 const createAuth = require('./auth');
 const fs = require('fs');
@@ -814,6 +815,16 @@ app.post('/expense-log/:id/photo', upload.single('receiptImage'), async (req, re
 app.delete('/expense-log/:id', async (req, res) => {
     await db.query('DELETE FROM expense_log WHERE id = $1', [req.params.id]);
     res.json({ success: true });
+});
+
+// Home page budget bars (amounts are set in budget.js)
+app.get('/summary/budget', async (req, res) => {
+    try {
+        res.json(await budget.budgetStatus(db, receiptLogic.londonToday()));
+    } catch (error) {
+        console.error('Budget error:', error.message);
+        res.status(500).json({ error: 'Couldn’t load the budget.' });
+    }
 });
 
 // Home summary — this month totals per section
