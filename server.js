@@ -890,7 +890,7 @@ app.get('/summary/home', async (req, res) => {
             const start = new Date(r.start_date);
             const monthsElapsed = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
             const paid = Math.floor(monthsElapsed / freqMonths(r.frequency)) + 1;
-            if (paid >= parseInt(r.total_installments)) return; // finished, skip
+            if (paid > parseInt(r.total_installments)) return; // finished, skip (the last payment month still counts)
         }
         recurringMap[r.category] = (recurringMap[r.category] || 0) + toMonthly(parseFloat(r.amount), r.frequency);
     });
