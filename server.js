@@ -133,12 +133,19 @@ async function editRoute(section, req, res) {
     }
 }
 
+// The text of a model reply. It can start with a reasoning block, so never assume the text comes first.
+function replyText(response) {
+    const block = (response.content || []).find(b => b.type === 'text');
+    if (!block) throw new Error('The AI gave no answer. Please try again.');
+    return block.text;
+}
+
 // Read one receipt photo with the given model and return the cleaned-up result.
 // smart: use the smart-scan prompt, which also picks the app section (Scan receipts page).
 async function readReceiptWith(model, base64Image, mediaType, smart = false) {
     const response = await anthropic.messages.create({
         model,
-        max_tokens: model === receiptLogic.SCAN_MODEL_STRONG ? 16000 : 4096,
+        max_tokens: 16000,   // the model's thinking counts towards this too
         messages: [{
             role: 'user',
             content: [
@@ -147,7 +154,7 @@ async function readReceiptWith(model, base64Image, mediaType, smart = false) {
             ],
         }],
     });
-    // Stronger models reply with a reasoning block first, so find the text block.
+    // The models can reply with a reasoning block first, so find the text block.
     const block = response.content.find(b => b.type === 'text');
     const receipt = receiptLogic.normalizeReceipt(receiptLogic.parseReceiptText(block ? block.text : ''), undefined, { smart });
     receipt.model_used = model;
@@ -159,7 +166,14 @@ async function scanReceipt(base64Image, mediaType, smart = false) {
     let first = null;
     try {
         first = await readReceiptWith(receiptLogic.SCAN_MODEL_FAST, base64Image, mediaType, smart);
-        if (first.check.ok) return first;
+        if (first.check.ok) {
+            // The items add up; if only the date was unreadable, let the stronger model look for it.
+            if (!first.date) {
+                const again = await readReceiptWith(receiptLogic.SCAN_MODEL_STRONG, base64Image, mediaType, smart).catch(() => null);
+                if (again && again.date) { first.date = again.date; console.log('Receipt scan: date read by the stronger model'); }
+            }
+            return first;
+        }
         console.log(`Receipt scan: ${first.check.reason} — re-reading with ${receiptLogic.SCAN_MODEL_STRONG}`);
     } catch (e) {
         console.error('Fast receipt scan failed:', e.message);
@@ -1164,8 +1178,8 @@ app.post('/upload/shopping', upload.single('receiptImage'), async (req, res) => 
         const imageData = fs.readFileSync(req.file.path);
         const base64Image = imageData.toString('base64');
         const response = await anthropic.messages.create({
-            model: 'claude-haiku-4-5',
-            max_tokens: 4096,
+            model: receiptLogic.SCAN_MODEL_FAST,
+            max_tokens: 16000,
             messages: [{
                 role: 'user',
                 content: [
@@ -1179,11 +1193,11 @@ app.post('/upload/shopping', upload.single('receiptImage'), async (req, res) => 
     { "name": "item name", "price": 0.00, "quantity": 1, "category": "one of: Amazon, IKEA, Clothing, Electronics, Books, Sports, Home & Garden, Health & Beauty, Toys & Games, Food & Drink, Other" }
   ]
 }
-Total and price must be plain numbers only. No currency symbols. quantity is the number of units purchased (default 1).` }
+Total and price must be plain numbers only. No currency symbols. quantity is the number of units purchased (default 1). price is the line total for all units (quantity × unit price), as printed on the right of the line.` }
                 ]
             }]
         });
-        const receipt = JSON.parse(response.content[0].text.replace(/```json\n?|\n?```/g, '').trim());
+        const receipt = JSON.parse(replyText(response).replace(/```json\n?|\n?```/g, '').trim());
         receipt.total = parseFloat(receipt.total) || 0;
         const createdAt = new Date().toISOString();
         const today = new Date().toISOString().split('T')[0];
@@ -1379,8 +1393,8 @@ app.post('/upload/outing', upload.single('receiptImage'), async (req, res) => {
         const base64Image = imageData.toString('base64');
 
         const response = await anthropic.messages.create({
-            model: 'claude-haiku-4-5',
-            max_tokens: 4096,
+            model: receiptLogic.SCAN_MODEL_FAST,
+            max_tokens: 16000,
             messages: [{
                 role: 'user',
                 content: [
@@ -1399,13 +1413,13 @@ app.post('/upload/outing', upload.single('receiptImage'), async (req, res) => {
     { "name": "item name", "price": 0.00, "quantity": 1, "category": "one of: Restaurant, Fast Food, Coffee & Drinks, Parking, Entertainment, Shopping, Health & Beauty, Hotel, Transport, Other" }
   ]
 }
-Total and price must be plain numbers only. No currency symbols. quantity is the number of units purchased (default 1).`
+Total and price must be plain numbers only. No currency symbols. quantity is the number of units purchased (default 1). price is the line total for all units (quantity × unit price), as printed on the right of the line.`
                     }
                 ]
             }]
         });
 
-        const rawText = response.content[0].text;
+        const rawText = replyText(response);
         const cleanText = rawText.replace(/```json\n?|\n?```/g, '').trim();
         const receipt = JSON.parse(cleanText);
 
@@ -1750,7 +1764,7 @@ function turkeyParseJson(response, today, fallbackDesc, source) {
 async function turkeyParseText(text) {
     const today = new Date().toISOString().slice(0, 10);
     const response = await anthropic.messages.create({
-        model: 'claude-haiku-4-5', max_tokens: 400,
+        model: receiptLogic.SCAN_MODEL_FAST, max_tokens: 4000,
         messages: [{ role: 'user', content: `A note about money spent in Turkey: "${text}".\n\n${turkeyPromptRules(today)}` }],
     });
     return turkeyParseJson(response, today, text.slice(0, 60), 'chat');
@@ -1759,7 +1773,7 @@ async function turkeyParseText(text) {
 async function turkeyParseReceipt(base64Image, mediaType) {
     const today = new Date().toISOString().slice(0, 10);
     const response = await anthropic.messages.create({
-        model: 'claude-haiku-4-5', max_tokens: 400,
+        model: receiptLogic.SCAN_MODEL_FAST, max_tokens: 4000,
         messages: [{ role: 'user', content: [
             { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64Image } },
             { type: 'text', text: `This is a shop receipt (usually Turkish, in Turkish Lira ₺). Summarise the WHOLE receipt as ONE expense: amount = the grand TOTAL, description = the shop/business name.\n\n${turkeyPromptRules(today)}` },

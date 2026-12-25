@@ -23,8 +23,8 @@ const CATEGORY_ALIASES = {
 };
 
 // Cheap model first; the stronger one only re-reads receipts whose sums don't add up.
-const SCAN_MODEL_FAST = 'claude-haiku-4-5';
-const SCAN_MODEL_STRONG = 'claude-sonnet-5';
+const SCAN_MODEL_FAST = 'claude-haiku-5-5';
+const SCAN_MODEL_STRONG = 'claude-sonnet-5-6';
 
 const RECEIPT_PROMPT = `You are reading a photo of a UK shop receipt (supermarket, Amazon, pharmacy, etc.). Return ONLY a valid JSON object (no markdown, no code fences) with exactly this structure:
 {
